@@ -13,7 +13,7 @@ extension OnboardingView {
     @ViewBuilder var voiceStep: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Text("Hold").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
+                Text("Tap or hold").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
                 if state.companion.talk == .defaultTalk {
                     OBKeycap(text: "⌃ control")
                     Text("+").font(.title3).foregroundStyle(OB.ink2)
@@ -24,7 +24,7 @@ extension OnboardingView {
                 Text("to talk, in any app.").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
             }
             .accessibilityElement(children: .ignore)
-            .obLabel("Hold \(state.companion.talk.words) to talk, in any app. Change it in Settings > Shortcuts.")
+            .obLabel("Tap or hold \(state.companion.talk.words) to talk, in any app. Change it in Settings > Shortcuts.")
 
             speechModelList
 

@@ -182,7 +182,7 @@ struct PopoverView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(state.listening ? "Stop listening" : "Talk")
-            .help("Talk: hold \(state.companion.talk.display)")
+            .help("Talk: tap or hold \(state.companion.talk.display)")
             TextField("Ask Freefall to do something", text: $state.draft)
                 .textFieldStyle(.plain)
                 .font(T.body)
@@ -201,7 +201,7 @@ struct PopoverView: View {
     /// shortcut that already existed), plus the instant commands.
     var talkHint: some View {
         HStack(spacing: 6) {
-            Text("Hold").font(T.caption).foregroundStyle(P.ink2)
+            Text("Tap or hold").font(T.caption).foregroundStyle(P.ink2)
             Keycap(text: state.companion.talk.display)
             Text("to talk from any app").font(T.caption).foregroundStyle(P.ink2)
             Spacer(minLength: 4)
@@ -209,7 +209,7 @@ struct PopoverView: View {
                 .help("Instant commands need no model: " + Freefall.instantExamples.joined(separator: ", "))
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Talk shortcut: hold \(state.companion.talk.words), from any app")
+        .accessibilityLabel("Talk shortcut: tap or hold \(state.companion.talk.words), from any app")
     }
 
     /// Under the talk hint: the shortcut was changed for this Mac, or the
