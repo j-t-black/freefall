@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let popover = NSPopover()
     var windows: [String: NSWindow] = [:]
     var hotkey: Hotkey?
+    var fnKey: FnKey?
+    var talkGesture = TalkGesture()
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
     /// The command box as a floating window, when the menu-bar icon cannot hold the popover.
@@ -313,15 +315,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// shortcut, from Settings. Esc twice is separate (the input tap) and always on.
     func registerShortcuts() {
         hotkey = nil
+        fnKey = nil
+        talkGesture = TalkGesture()
         stopHotkey = nil
         openHotkey = nil
         var taken: [String] = []
         let talk = state.companion.talk
         refreshIndicator()  // the tooltip names the chosen talk shortcut
-        let h = Hotkey(id: 1, keyCode: UInt32(talk.keyCode), modifiers: talk.carbonModifiers,
-                       down: { [weak self] in self?.state.startListening() },
-                       up: { [weak self] in self?.state.stopListening() })
-        if h.registered { hotkey = h } else { taken.append(talk.display) }
+        let down: () -> Void = { [weak self] in self?.talk(self?.talkGesture.down(at: ProcessInfo.processInfo.systemUptime)) }
+        let up: () -> Void = { [weak self] in self?.talk(self?.talkGesture.up(at: ProcessInfo.processInfo.systemUptime)) }
+        if talk.isFn {
+            let other: () -> Void = { [weak self] in self?.talk(self?.talkGesture.otherKey()) }
+            fnKey = FnKey(down: down, up: up, otherKey: other)
+        } else {
+            let h = Hotkey(id: 1, keyCode: UInt32(talk.keyCode), modifiers: talk.carbonModifiers, down: down, up: up)
+            if h.registered { hotkey = h } else { taken.append(talk.display) }
+        }
         if let stop = state.companion.stop {
             let s = Hotkey(id: 2, keyCode: UInt32(stop.keyCode), modifiers: stop.carbonModifiers,
                            down: { [weak self] in self?.state.stop() }, up: {})
@@ -349,6 +358,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             : (held ? SystemShortcuts.note(talk) : nil)
     }
 
+    func talk(_ action: TalkGesture.Action?) {
+        switch action {
+        case .start: state.startListening()
+        case .stop: state.stopListening()
+        default: break
+        }
+    }
+
     func applicationWillTerminate(_ n: Notification) {
         state.session?.close()
         state.cancelChatGPTSignIn?()  // a `codex login` still waiting stops with the app
@@ -368,13 +385,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             item.length = NSStatusItem.variableLength
             b.imagePosition = .imageLeading
             b.title = " " + state.menuBarTitle
-            b.toolTip = "\(state.sendingText). Hold \(state.companion.talk.display) to talk."
+            b.toolTip = "\(state.sendingText). Tap or hold \(state.companion.talk.display) to talk."
             b.setAccessibilityLabel("Freefall\(word). \(state.sendingText)")
         } else {
             item.length = NSStatusItem.squareLength
             b.title = ""
             b.imagePosition = .imageOnly
-            b.toolTip = "Freefall: hold \(state.companion.talk.display) to talk. Not sending anything."
+            b.toolTip = "Freefall: tap or hold \(state.companion.talk.display) to talk. Not sending anything."
             b.setAccessibilityLabel("Freefall\(word)")
         }
     }
@@ -557,6 +574,33 @@ final class Hotkey {
         if let ref { UnregisterEventHotKey(ref) }
         if let handler { RemoveEventHandler(handler) }
     }
+}
+
+/// The Fn (Globe) key as the talk key. Carbon cannot register a bare
+/// modifier, so this watches flag changes in every app (needs Accessibility).
+final class FnKey {
+    private var monitors: [Any] = []
+    private var isDown = false
+
+    init(down: @escaping () -> Void, up: @escaping () -> Void, otherKey: @escaping () -> Void) {
+        let flags: (NSEvent) -> Void = { [weak self] e in
+            // 63 = Fn on Mac keyboards, 179 = Globe on newer ones.
+            guard let self, e.keyCode == Shortcut.fnKeyCode || e.keyCode == 179 else { return }
+            let now = e.modifierFlags.contains(.function)
+            guard now != self.isDown else { return }
+            self.isDown = now
+            now ? down() : up()
+        }
+        let key: (NSEvent) -> Void = { [weak self] _ in if self?.isDown == true { otherKey() } }
+        monitors = [
+            NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: flags),
+            NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: key),
+            NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { flags($0); return $0 },
+            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { key($0); return $0 },
+        ].compactMap { $0 }
+    }
+
+    deinit { monitors.forEach(NSEvent.removeMonitor) }
 }
 
 // MARK: - Entry

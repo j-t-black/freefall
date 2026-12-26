@@ -10,6 +10,8 @@ struct ShortcutRecorder: View {
     /// The other Freefall shortcuts: a new one must differ from each.
     var others: [Shortcut?]
     var clearable: Bool
+    /// The talk key may be Fn on its own; the other shortcuts are Carbon hotkeys and cannot.
+    var allowsFn = false
     var onSet: (Shortcut?) -> Void
 
     @ViewState private var recording = false
@@ -39,7 +41,13 @@ struct ShortcutRecorder: View {
     func start() {
         problem = nil
         recording = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { e in
+            if e.type == .flagsChanged {
+                guard allowsFn, e.keyCode == Shortcut.fnKeyCode || e.keyCode == 179, e.modifierFlags.contains(.function) else { return e }
+                onSet(Shortcut.fn)
+                stop()
+                return nil
+            }
             let s = Shortcut(keyCode: e.keyCode, modifiers: Shortcut.modifiers(fromFlags: UInt64(e.modifierFlags.rawValue)))
             if s.keyCode == Shortcut.escapeKeyCode && s.modifiers.isEmpty {
                 stop()

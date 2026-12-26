@@ -27,6 +27,7 @@ struct SettingsView: View {
     @ViewState var reportNote: String?
     @ViewState var noteApp = ""
     @ViewState var noteText = ""
+    @ViewState var localModels: [String] = []
     /// The app whose notes Remove is about to delete (asks first).
     @ViewState var removeNotesApp: String?
 
@@ -195,7 +196,25 @@ struct SettingsView: View {
                     }.labelsHidden().frame(width: 110)
                     TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
                         .onSubmit { state.brainSettingsChanged() }
+                    if state.provider == "Local", !localModels.isEmpty {
+                        Menu {
+                            ForEach(localModels, id: \.self) { name in
+                                Button(name) {
+                                    state.model = name
+                                    state.brainSettingsChanged()
+                                }
+                            }
+                        } label: { Image(systemName: "chevron.down") }
+                        .menuStyle(.borderlessButton).fixedSize()
+                        .help("Models installed in Ollama on this Mac")
+                    }
                 }
+            }
+            .task(id: state.provider) {
+                guard state.provider == "Local",
+                      let url = URL(string: "http://127.0.0.1:11434/api/tags"),
+                      let (data, _) = try? await URLSession.shared.data(from: url) else { localModels = []; return }
+                localModels = LocalModels.names(fromOllamaTags: data)
             }
             ModelPicksNote(provider: state.provider, model: state.model)
             ChatGPTPlanRow(state: state)
@@ -335,9 +354,9 @@ struct SettingsView: View {
     var shortcuts: some View {
         Form {
             Section(header: FormHeader("Keys")) {
-                LabeledContent("Push to talk (hold)") {
+                LabeledContent("Push to talk (tap or hold)") {
                     ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open],
-                                     clearable: false) { s in
+                                     clearable: false, allowsFn: true) { s in
                         if let s { state.companion.talk = s }
                     }
                 }

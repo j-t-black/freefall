@@ -63,6 +63,12 @@ public struct Shortcut: Codable, Equatable, Hashable, Sendable {
     /// VoiceOver keys), and none of macOS's own Space shortcuts.
     public static let defaultOpen = Shortcut(keyCode: 49, modifiers: [.shift, .cmd])
 
+    /// The Fn (Globe) key on its own. Carbon hotkeys cannot register a bare
+    /// modifier, so the app watches it with an event monitor instead.
+    public static let fnKeyCode: UInt16 = 63
+    public static let fn = Shortcut(keyCode: fnKeyCode, modifiers: [])
+    public var isFn: Bool { keyCode == Self.fnKeyCode && modifiers.isEmpty }
+
     public var carbonModifiers: UInt32 { modifiers.reduce(0) { $0 | $1.carbon } }
 
     /// From NSEvent.ModifierFlags raw bits (same values as CGEventFlags).
@@ -96,7 +102,7 @@ public struct Shortcut: Codable, Equatable, Hashable, Sendable {
     }
 
     static let named: [UInt16: String] = [
-        49: "Space", 36: "Return", 48: "Tab", 51: "Delete", 53: "Esc", 117: "Fwd Delete",
+        63: "Fn", 49: "Space", 36: "Return", 48: "Tab", 51: "Delete", 53: "Esc", 117: "Fwd Delete",
         115: "Home", 119: "End", 116: "Page Up", 121: "Page Down",
         123: "←", 124: "→", 125: "↓", 126: "↑",
         122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8",
@@ -278,7 +284,7 @@ public enum ShortcutRules {
             return Conflict(message: "Talk and stop need different shortcuts.", blocking: true)
         }
         let strong = s.modifiers.subtracting([.shift])
-        if strong.isEmpty && !s.isFunctionKey {
+        if strong.isEmpty && !s.isFunctionKey && !s.isFn {
             return Conflict(message: "Add ⌃, ⌥ or ⌘ so normal typing never triggers it.", blocking: true)
         }
         if let k = table[s] {
@@ -302,5 +308,54 @@ public enum ShortcutRules {
 
     public static func allowed(_ s: Shortcut, others: [Shortcut]) -> Bool {
         !(conflict(s, others: others)?.blocking ?? false)
+    }
+}
+
+/// Tap or hold the talk key: a hold talks until release; a tap (shorter than
+/// `tapLimit`) keeps listening until the next press. Another key pressed while
+/// the talk key is down (fn+arrow, fn+delete) cancels, so it never latches.
+public struct TalkGesture: Sendable {
+    public enum Action: Equatable, Sendable { case start, stop, none }
+    public static let tapLimit: TimeInterval = 0.3
+
+    private var downAt: TimeInterval?
+    private var latched = false
+    private var swallowUp = false
+
+    public init() {}
+
+    public mutating func down(at t: TimeInterval) -> Action {
+        if latched {
+            latched = false
+            swallowUp = true
+            return .stop
+        }
+        downAt = t
+        return .start
+    }
+
+    public mutating func up(at t: TimeInterval) -> Action {
+        if swallowUp { swallowUp = false; return .none }
+        guard let d = downAt else { return .none }
+        downAt = nil
+        if t - d < Self.tapLimit { latched = true; return .none }
+        return .stop
+    }
+
+    public mutating func otherKey() -> Action {
+        guard downAt != nil else { return .none }
+        downAt = nil
+        swallowUp = true
+        return .stop
+    }
+}
+
+/// Models installed on the local server, for the Settings model menu.
+public enum LocalModels {
+    /// Names from Ollama's `GET /api/tags`, sorted; empty when unreadable.
+    public static func names(fromOllamaTags data: Data) -> [String] {
+        struct Tags: Decodable { struct Model: Decodable { let name: String }; let models: [Model] }
+        guard let tags = try? JSONDecoder().decode(Tags.self, from: data) else { return [] }
+        return tags.models.map(\.name).sorted()
     }
 }
